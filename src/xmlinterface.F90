@@ -13,7 +13,7 @@
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 ! This module contains the following active subroutines:
 !     Atompaw2XML, rdinputxml, opt_proj_rso, aamat, xmloutput, xmlprtcore,
-!        read_inputstring, simpson_int, gauleg, build_mesh_data,
+!        read_inputstring, simpson_int, build_mesh_data,
 !        destroy_mesh_data, get_xc_data, get_xc_alias
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
@@ -1808,82 +1808,6 @@ public :: mesh_data_type
 
  end subroutine simpson_int
 
-
-!!=================================================================
-!! NAME
-!! gauleg
-!!
-!! FUNCTION
-!! Compute supports and weights for Gauss-Legendre integration
-!!
-!! INPUTS
-!!  x1=lower bound of integration
-!!  x2=upper bound of integration
-!!  n=order of integration
-!!
-!! OUTPUT
-!!  x(n)=array of support points
-!!  w(n)=array of integration weights
-!!
-!! PARENTS
-!! opt_proj
-!!
-!! NOTES
-!!   Code follows [W.H. Press et al., Numerical
-!!   Recipes (Cambridge University Press, New York, 1986].
-!!=================================================================
-
- subroutine gauleg(x1,x2,x,w,n)
-
- integer,intent(in)   :: n
- real(dp),intent(in)  :: x1,x2
- real(dp),intent(out) :: x(n),w(n)
-
-!------------------------------------------------------------------
-!---- Local variables
-!------------------------------------------------------------------
-
- real(dp), parameter :: eps=0.0000000000001_dp
- integer :: i,j,loop_root,m
- real(dp) :: p1,p2,p3,pp,xm,xl,z,z1
-
-!------------------------------------------------------------------
-!---- Executable code
-!------------------------------------------------------------------
-
- m=(n+1)/2
- xm=half*(x2+x1)
- xl=half*(x2-x1)
-
- do i=1,m
-  z=cos(pi*(i-0.25_dp)/(n+half))
-
-  do loop_root=1,100
-
-   p1=one
-   p2=zero
-
-   do j=1,n
-    p3=p2
-    p2=p1
-    p1=((two*j-one)*z*p2 - (j-one)*p3)/j
-   enddo
-
-   pp=n*(z*p1-p2)/(z*z-one)
-   z1=z
-   z=z1-p1/pp
-
-   if (abs(z-z1) < eps) exit
-
-  enddo
-  x(i)=xm-xl*z
-  x(n+1-i)=xm+xl*z
-  w(i)=two*xl/((one-z*z)*pp*pp)
-  w(n+1-i)=w(i)
-
- enddo
-
- end subroutine gauleg
 
 
 !!=================================================================

@@ -85,10 +85,10 @@ Module paw_sub
    REAL(8),INTENT(OUT) :: Ci(np)
 
    INTEGER,PARAMETER :: nq=2001
-   REAL(8),PARAMETER :: lfact(0:5)=(/1.d0,3.d0,15.d0,105.d0,945.d0,10395.d0/)
-   INTEGER :: i,j,k,ip,iq,jq,il,ix,jx
-   REAL(8) :: qh,qrc2,rc,xx,scale,yy(6,6),zz(6)
+   INTEGER :: i,j,k,ip,iq,jq,il,ix,ngl
+   REAL(8) :: qh,rc,scale,yy(6,6),zz(6),bes,besp,bespp
    REAL(8),ALLOCATABLE :: A(:,:),X(:),Q(:,:),qq(:),ff(:),gg(:)
+   REAL(8),ALLOCATABLE :: rgl(:),wgl(:),wj(:)
 
    if (irc<3.or.irc>irc.or.irc>n-6) stop 'psuspolyn: rc out of range'
    if (np<4) stop 'psuspolyn: polynomial degree for pseudization was too small'
@@ -103,23 +103,24 @@ Module paw_sub
     qq(iq)=0.5d0*qcut+qh*dble(iq-1)
    enddo
 
+   ! Fourier transforms of the basis functions, Q(q,ip) = 4pi int_0^rc r^(2ip+l) j_l(qr) dr,
+   ! by Gauss-Legendre quadrature on [0,rc]. (The power series of j_l used before alternates with
+   ! terms growing like exp(q*rc) and loses all significant digits in double precision for q*rc >~ 30.)
+   ! The integrand has about q*rc/pi oscillations on [0,rc]; ngl nodes integrate it to machine precision.
+   ngl=64+nint(qq(nq)*rc)
+   allocate(rgl(ngl),wgl(ngl),wj(ngl))
+   call gauleg(0.d0,rc,rgl,wgl,ngl)
    Q(:,:)=0.d0
-   do ip=1,np
-    do iq=1,nq
-     qrc2=0.5d0*(qq(iq)*rc)**2
-     xx=1.d0;ix=0
-     do while (abs(xx)>1.d-20)
-      ix=ix+1
-      xx=xx*qrc2/dble(ix)/dble(2*(ix+l)+1)
-     enddo
-     xx=0.d0
-     do jx=ix,1,-1
-      xx=qrc2/dble(jx)/dble(2*(jx+l)+1)*(1.d0/dble(2*(jx+ip+l)+1)-xx)
-     enddo
-     Q(iq,ip)=4.d0*pi*rc**dble(2*ip+il)*(qq(iq)*rc)**dble(l)/lfact(l) &
-&                 *(1.0/dble(2*(l+ip)+1)-xx)
+   do iq=1,nq
+    do k=1,ngl
+     call jbessel(bes,besp,bespp,l,0,qq(iq)*rgl(k))
+     wj(k)=wgl(k)*bes
+    enddo
+    do ip=1,np
+     Q(iq,ip)=4.d0*pi*sum(wj(:)*rgl(:)**(2*ip+l))
     enddo
    enddo
+   deallocate(rgl,wgl,wj)
 
    A(:,:)=0.d0
    do iq=1,np

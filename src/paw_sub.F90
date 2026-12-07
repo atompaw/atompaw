@@ -85,15 +85,16 @@ Module paw_sub
    REAL(8),INTENT(OUT) :: Ci(np)
 
    INTEGER,PARAMETER :: nq=2001
-   INTEGER :: i,j,k,ip,iq,jq,il,ix,ngl
-   REAL(8) :: qh,rc,scale,yy(6,6),zz(6),bes,besp,bespp
-   REAL(8),ALLOCATABLE :: A(:,:),X(:),Q(:,:),qq(:),ff(:),gg(:)
+   INTEGER :: i,j,k,ip,iq,il,ix,ngl,lwork,info
+   REAL(8) :: qh,rc,scale,yy(6,6),zz(6),bes,besp,bespp,wk(1)
+   REAL(8),ALLOCATABLE :: Q(:,:),qq(:),gg(:)
    REAL(8),ALLOCATABLE :: rgl(:),wgl(:),wj(:)
+   REAL(8),ALLOCATABLE :: MM(:,:),hh(:),BB(:,:),dd(:),xs(:),work(:)
 
    if (irc<3.or.irc>irc.or.irc>n-6) stop 'psuspolyn: rc out of range'
    if (np<4) stop 'psuspolyn: polynomial degree for pseudization was too small'
 
-   allocate(A(np+4,np+4),X(np+4),Q(nq,np+4),qq(nq),ff(nq),gg(nq),stat=i)
+   allocate(Q(nq,np),qq(nq),gg(nq),stat=i)
    if (i/=0) stop 'allocation error in psuspolyn'
 
    il=l+1;rc=r(irc)
@@ -122,27 +123,6 @@ Module paw_sub
    enddo
    deallocate(rgl,wgl,wj)
 
-   A(:,:)=0.d0
-   do iq=1,np
-    do ip=1,np
-     do jq=1,nq
-      ff(jq)=qq(jq)**4*Q(jq,iq)*Q(jq,ip)
-     enddo
-     A(iq,ip)=overint(nq,qh,ff)
-    enddo
-   enddo
-   do iq=1,np
-    ix=2*(iq-1)+il
-    A(np+1,iq)=rc**dble(ix)
-    A(np+2,iq)=dble(ix)*rc**(ix-1)
-    A(np+3,iq)=dble(ix*(ix-1))*rc**(ix-2)
-    A(np+4,iq)=dble(ix*(ix-1)*(ix-2))*rc**(ix-3)
-    A(iq,np+1)=A(np+1,iq)
-    A(iq,np+2)=A(np+2,iq)
-    A(iq,np+3)=A(np+3,iq)
-    A(iq,np+4)=A(np+4,iq)
-   enddo
-
    yy(:,:)=0.d0;zz(:)=0.d0
    do i=1,6
     do j=1,6
@@ -166,24 +146,42 @@ Module paw_sub
    scale=1/(rc-r(irc-1))**3;yy=yy*scale;zz=zz*scale ! Scale to limit rounding error in linsol
    call linsol(yy,zz,6,6,6,6)
    zz(3)=2.d0*zz(3);zz(4)=6.d0*zz(4)
-   X(np+1:np+4)=zz(1:4)
 
    do iq=1,nq
     gg(iq)=4.d0*pi*intjl(rc,qq(iq),zz,l)
    enddo
-   do ip=1,np
-    do iq=1,nq
-     ff(iq)=qq(iq)**4*gg(iq)*Q(iq,ip)
+
+   ! Minimize int q^4 |sum_i Ci Q_i(q) + gg(q)|^2 dq over the q window (Simpson rule) with u, u', u'', u'''
+   ! fixed at rc, as an equality-constrained least-squares problem solved by LAPACK DGGLSE.
+   ! (Forming the normal equations, as done before, squares the condition number of this nearly
+   ! linearly dependent monomial basis.) Basis written in t=r/rc: u = sum_i Ci' t^ix, Ci = Ci'/rc^ix,
+   ! and the k-th derivative condition multiplied by rc^k, so that all matrix elements are of order 1.
+   allocate(MM(nq,np),hh(nq),BB(4,np),dd(4),xs(np))
+   do iq=1,nq
+    scale=qh/3.d0*merge(1.d0,merge(4.d0,2.d0,mod(iq,2)==0),iq==1.or.iq==nq)  ! Simpson weight
+    scale=sqrt(scale)*qq(iq)**2
+    do ip=1,np
+     MM(iq,ip)=scale*Q(iq,ip)/rc**(2*(ip-1)+il)
     enddo
-    X(ip)=-overint(nq,qh,ff)
+    hh(iq)=-scale*gg(iq)
+   enddo
+   do ip=1,np
+    ix=2*(ip-1)+il
+    BB(1,ip)=1.d0
+    BB(2,ip)=dble(ix)
+    BB(3,ip)=dble(ix*(ix-1))
+    BB(4,ip)=dble(ix*(ix-1)*(ix-2))
+   enddo
+   dd(1)=zz(1);dd(2)=zz(2)*rc;dd(3)=zz(3)*rc**2;dd(4)=zz(4)*rc**3
+   call DGGLSE(nq,np,4,MM,nq,BB,4,hh,dd,xs,wk,-1,info)
+   lwork=nint(wk(1));allocate(work(lwork))
+   call DGGLSE(nq,np,4,MM,nq,BB,4,hh,dd,xs,work,lwork,info)
+   if (info/=0) stop 'psuspolyn: DGGLSE failed'
+   do ip=1,np
+    Ci(ip)=xs(ip)/rc**(2*(ip-1)+il)
    enddo
 
-   scale=(rc/(rc-r(irc-1)))**2;A=A*scale;X=X*scale ! Scale to limit rounding error in linsol
-   call linsol(A,X,np+4,np+4,np+4,np+4)
-
-   Ci(1:np)=X(1:np)
-
-   deallocate(A,X,Q,qq,ff,gg)
+   deallocate(MM,hh,BB,dd,xs,work,Q,qq,gg)
 
  END SUBROUTINE psuspolyn
 

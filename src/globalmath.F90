@@ -1,7 +1,7 @@
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !  This module contains the following active subroutines:
 !      Init_GlobalConstants, sphbes, bessandneumfunc, shift4,
-!          linsol, minverse, filter, conthomas, thomas, jbessel, solvbes,
+!          linsol, minverse, filter, conthomas, thomas, jbessel, solvbes, gauleg,
 !          shapebes, CALERF, SolveAXeqB, SolveAXeqBM, SolveAXeqB_eig,
 !          SVDINVERSE, dirachwfn
 !  This module contains the following active functions:
@@ -758,6 +758,83 @@ end subroutine dirachwfn
     ENDDO
 
   END SUBROUTINE solvbes
+
+!!=================================================================
+!! NAME
+!! gauleg
+!!
+!! FUNCTION
+!! Compute supports and weights for Gauss-Legendre integration
+!!
+!! INPUTS
+!!  x1=lower bound of integration
+!!  x2=upper bound of integration
+!!  n=order of integration
+!!
+!! OUTPUT
+!!  x(n)=array of support points
+!!  w(n)=array of integration weights
+!!
+!! PARENTS
+!! opt_proj (abinitinterface, xmlinterface), psuspolyn (paw_sub)
+!!
+!! NOTES
+!!   Code follows [W.H. Press et al., Numerical
+!!   Recipes (Cambridge University Press, New York, 1986].
+!!=================================================================
+
+ subroutine gauleg(x1,x2,x,w,n)
+
+ integer,intent(in)   :: n
+ REAL(8),intent(in)  :: x1,x2
+ REAL(8),intent(out) :: x(n),w(n)
+
+!------------------------------------------------------------------
+!---- Local variables
+!------------------------------------------------------------------
+
+ REAL(8), parameter :: eps=1.d-13
+ integer :: i,j,loop_root,m
+ REAL(8) :: p1,p2,p3,pp,xm,xl,z,z1
+
+!------------------------------------------------------------------
+!---- Executable code
+!------------------------------------------------------------------
+
+ m=(n+1)/2
+ xm=0.5d0*(x2+x1)
+ xl=0.5d0*(x2-x1)
+
+ do i=1,m
+  z=cos(pi*(i-0.25d0)/(n+0.5d0))
+
+  do loop_root=1,100
+
+   p1=1.d0
+   p2=0.d0
+
+   do j=1,n
+    p3=p2
+    p2=p1
+    p1=((2.d0*j-1.d0)*z*p2 - (j-1.d0)*p3)/j
+   enddo
+
+   pp=n*(z*p1-p2)/(z*z-1.d0)
+   z1=z
+   z=z1-p1/pp
+
+   if (abs(z-z1) < eps) exit
+
+  enddo
+  x(i)=xm-xl*z
+  x(n+1-i)=xm+xl*z
+  w(i)=2.d0*xl/((1.d0-z*z)*pp*pp)
+  w(n+1-i)=w(i)
+
+ enddo
+
+ end subroutine gauleg
+
 
 
   !******************************************************************
